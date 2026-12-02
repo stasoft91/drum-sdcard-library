@@ -13,6 +13,13 @@ with Roland.
 
 *Demo library. The tracks are fictional. The metronome’s judgment is real.*
 
+## Workflow demo
+
+Hear the same phrase as the original mix, drumless, and drumless with a click.
+The 15-second demo closes with a look at batch review.
+
+[![Watch the workflow demo with sound](docs/workflow-preview.jpg)](docs/workflow.mp4)
+
 ## Release status
 
 This is an early release. The Apple Silicon audio path has been tested on macOS.
