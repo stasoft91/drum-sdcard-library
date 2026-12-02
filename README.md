@@ -127,21 +127,26 @@ for your platform, and downloads the Beat This! checkpoint. The first drum
 separation downloads its own model weights. Audio processing runs locally.
 Run the installer again to update yt-dlp when YouTube changes.
 
-## YouTube and audio rights
+## From a YouTube link to a backing track
 
-This repository hosts source code. It does not operate a hosted downloader or
-run downloads on GitHub. When you choose to import a YouTube link or attach a
-YouTube reference, the app runs [yt-dlp](https://github.com/yt-dlp/yt-dlp) on
-your computer and downloads a local copy of the audio. The app may retain the
-original mix locally for future click generation. Use this feature only
-where the [YouTube Terms of Service](https://www.youtube.com/t/terms) permit the method
-and you have the rights or another legal basis to copy, process, and retain
-the recording. Public playback access does not by itself grant those rights.
-The app and its license do not grant permission to use third-party audio.
+Choose **Add song → YouTube**, paste a link or video ID, and select
+**Prepare song**. The app downloads the audio on your computer using
+[yt-dlp](https://github.com/yt-dlp/yt-dlp). It analyzes the original mix for
+tempo and beat positions, then can remove the drums so you can play the part
+yourself.
 
-You can use all audio-processing features with local files. For your own
-uploads, [YouTube Studio or Google Takeout](https://support.google.com/youtube/answer/56100)
-can provide a file to import. Drum Card Library is independent of YouTube.
+Compare the original, the drumless mix, and the drumless mix with a click
+that follows the detected beats. When you apply the batch, the app writes
+your chosen mix and, if requested, a separate `_Click.wav` to the SD card.
+It saves the video ID locally and keeps a copy of the original mix for
+drumless imports so you can revisit the click later.
+
+Use direct import only when the download method is permitted by YouTube and
+you have permission or another legal basis to copy, process, and retain the
+audio. See the [YouTube Terms of Service](https://www.youtube.com/t/terms).
+For your own uploads, you can also export the file first via
+[YouTube Studio or Google Takeout](https://support.google.com/youtube/answer/56100)
+and use **Local file**. Drum Card Library is independent of YouTube.
 
 ## Local data and bug reports
 
