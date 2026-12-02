@@ -9,6 +9,10 @@ prepare audio for other Roland modules that pair `Song.wav` with
 folder layout. Drum Card Library is an independent project with no affiliation
 with Roland.
 
+![Drum Card Library showing five fictional songs sorted by BPM, with click controls and a hidden track](docs/song-library.jpg)
+
+*Demo library. The tracks are fictional. The metronome’s judgment is real.*
+
 ## Release status
 
 This is an early release. The Apple Silicon audio path has been tested on macOS.
