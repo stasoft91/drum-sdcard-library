@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drum Card Library</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="app" v-cloak>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">▥</span><div>Drum Card Library</div></div>
+      <nav aria-label="Library">
+        <button v-for="item in sections" :key="item.key" :class="{active: section === item.key}"
+                :aria-current="section === item.key ? 'page' : null" @click="section = item.key">
+          <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>{{ item.name }}
+          <span v-if="library" class="count">{{ library[item.key].length }}</span>
+        </button>
+      </nav>
+      <div class="card-status">
+        <label for="card-picker"><i :class="{online: library}"></i>SD card</label>
+        <select id="card-picker" :value="preferredKey" :disabled="!volumes.length || busy || analyzing || !!form" @change="chooseVolume">
+          <option v-if="!preferredKey" value="" disabled>{{ volumes.length ? 'Choose a volume' : 'No cards connected' }}</option>
+          <option v-if="preferredKey && !connected" :value="preferredKey" disabled>{{ preferredName }} (disconnected)</option>
+          <option v-for="volume in volumes" :key="volume.key" :value="volume.key">{{ volume.name }}</option>
+        </select>
+      </div>
+    </aside>
+
+    <main>
+      <header><div>
+        <p class="eyebrow">SD CARD LIBRARY</p>
+        <h1>{{ sections.find(item => item.key === section).name }}</h1>
+        <p class="summary">{{ summaries[section] }}</p>
+      </div><div class="actions">
+        <button class="secondary" :disabled="busy" @click="load(true)">Refresh</button>
+        <button class="primary" :disabled="!library || busy" @click="openImport">+ Add song</button>
+      </div></header>
+
+      <div v-if="library?.pending.length" class="batch-bar">
+        <div><strong>{{ library.pending.length }} {{ library.pending.length === 1 ? 'song has' : 'songs have' }} pending changes</strong>
+          <small>Changes stay on this Mac until you apply the batch.</small></div>
+        <button class="primary" :disabled="busy" @click="openReview">Review changes</button>
+      </div>
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+      <div v-if="!library" class="empty">
+        <span class="empty-icon" aria-hidden="true">▤</span>
+        <h2>{{ !loaded ? 'Looking for cards…' : connected ? (error ? 'Couldn’t open this card' : 'Opening your card…') : preferredKey ? 'Waiting for your card' : volumes.length ? 'Choose an SD card' : 'Connect an SD card' }}</h2>
+        <p v-if="loaded && !connected && preferredKey">Reconnect <strong>{{ preferredName }}</strong> to reopen its library, or choose another connected volume.</p>
+        <p v-else-if="loaded && !connected">{{ volumes.length ? 'Select a connected volume to open its library.' : 'Insert a card and it will appear in the picker.' }}</p>
+      </div>
+      <template v-else>
+        <div class="toolbar">
+          <input type="search" v-model="query" :placeholder="'Search ' + sections.find(item => item.key === section).name.toLowerCase()" aria-label="Search current section">
+          <div class="actions" v-if="section === 'songs' && filtered.length">
+            <button class="secondary row-action" :disabled="busy || !filtered.some(entry => !entry.hidden && !entry.ambiguous)" @click="selectVisible">Toggle visible</button>
+            <button class="secondary row-action" :disabled="busy || (!selected.length && !filtered.some(entry => !entry.hidden && !entry.ambiguous))" @click="sortByBpm">BPM first</button>
+            <button class="secondary row-action" :disabled="busy" @click="repairClicks">Fix mono clicks</button>
+            <button class="secondary row-action" v-if="selected.length" :disabled="busy" @click="openBulk">Rename {{ selected.length }} selected</button>
+          </div>
+          <span v-else>{{ filtered.length }} {{ filtered.length === 1 ? 'file' : 'files' }}</span>
+        </div>
+        <div class="list" v-if="filtered.length">
+          <div class="row" v-for="entry in filtered" :key="entry.key || entry.folder + '/' + entry.file" :class="{hidden: entry.hidden}">
+            <input v-if="section === 'songs'" type="checkbox" v-model="selected" :value="entry.key"
+                   :aria-label="'Select ' + base(entry.file)" :disabled="busy || entry.ambiguous">
+            <div class="track-icon" aria-hidden="true">{{ section === 'songs' ? '♫' : section === 'orphans' ? '◷' : '◉' }}</div>
+            <div class="track-name"><strong>{{ base(entry.file) }}</strong><small>{{ entry.category || entry.file }}</small></div>
+            <span v-if="section === 'songs' && libraryTempo(entry.key)" class="tempo">{{ libraryTempo(entry.key) }} BPM</span>
+            <span v-if="entry.hidden" class="pill muted">Hidden</span>
+            <span v-if="entry.pending" class="pill queued">Pending</span>
+            <span v-if="entry.ambiguous" class="pill">Check pairing</span>
+            <button v-if="entry.click && !entry.clickQueued" class="pill click" @click="play(entry.click, entry.folder, entry.key, true)">▶ Click</button>
+            <button v-if="entry.playable" class="secondary row-action" @click="play(entry.file, entry.folder, entry.ambiguous ? undefined : entry.key)">Preview</button>
+            <button v-if="section === 'songs' && /\.wav$/i.test(entry.file)" class="secondary row-action" :disabled="busy || entry.ambiguous" @click="openSong(entry, 'click')">{{ entry.click ? 'Redo click' : 'Add click' }}</button>
+            <button v-if="section === 'songs'" class="secondary row-action" :disabled="busy || entry.ambiguous" @click="openSong(entry, 'rename')">Edit</button>
+            <button v-if="section === 'songs'" class="secondary row-action" :disabled="busy || entry.ambiguous" @click="toggleHidden(entry)">{{ entry.hidden ? 'Restore' : 'Hide' }}</button>
+          </div>
+        </div>
+        <div v-else class="empty"><h2>{{ query ? 'No matches' : 'No files here yet' }}</h2><p>{{ query ? 'Try a different search.' : emptyMessages[section] }}</p></div>
+      </template>
+
+      <footer v-if="playing" class="player">
+        <div class="track-name"><small>PREVIEW</small><strong>{{ playing.file }}</strong></div>
+        <audio :key="playing.src" :src="playing.src" controls autoplay @error="error = 'This audio file could not be played.'"></audio>
+        <button class="secondary" @click="playing = null" aria-label="Close preview">×</button>
+      </footer>
+    </main>
+
+    <dialog ref="dialog" @cancel.prevent="closeDialog" @close="form = null">
+      <form v-if="form" @submit.prevent="save">
+        <h2>{{ form.mode === 'review' ? 'Review changes' : form.mode === 'bulk' ? 'Rename selected songs' : form.mode === 'rename' ? 'Edit song' : form.mode === 'click' ? (form.click ? 'Redo click track' : 'Add click track') : 'Add song' }}</h2>
+        <p v-if="form.mode === 'click'">{{ form.file }}</p>
+        <template v-if="form.mode === 'review'">
+          <p>Applying writes these changes to the SD card. Hidden songs and their clicks move to a folder outside the song list and can be restored.</p>
+          <div class="batch-preview review-list">
+            <div v-for="change in library?.pending" :key="change.key">
+              <div>
+                <small>{{ change.actions.join(' · ') }}</small>
+                <small v-if="change.from && change.from !== change.file">{{ change.from }}</small>
+                <strong>{{ change.file }}</strong>
+                <small v-if="change.click">{{ change.click }}</small>
+              </div>
+              <button type="button" class="secondary row-action" :aria-label="'Undo changes for ' + change.file" :disabled="busy" @click="undoChange(change.key)">Undo</button>
+            </div>
+          </div>
+        </template>
+        <template v-else-if="form.mode === 'bulk'">
+          <label>Name pattern
+            <input v-model="pattern" placeholder="{artist} - {title} [{bpm} BPM]" :disabled="busy">
+            <small>Fields: {name}, {artist}, {title}, {bpm}. Detect missing tempos to use {bpm}.</small>
+          </label>
+          <div class="bulk-tempo">
+            <button type="button" class="secondary" :disabled="busy || analyzing || bulkChanges.every(change => change.bpm)" @click="analyzeSelected">Detect missing BPMs</button>
+            <small role="status">{{ analysisProgress }}</small>
+          </div>
+          <div class="batch-preview">
+            <div v-for="change in bulkChanges" :key="change.key">
+              <small>{{ change.file }}</small>
+              <strong>{{ change.next }}</strong>
+              <small v-if="change.click">{{ change.name }}_Click.wav</small>
+            </div>
+          </div>
+        </template>
+        <template v-else-if="form.mode === 'import' && !draft">
+          <div class="segments" aria-label="Audio source">
+            <button type="button" :aria-pressed="source === 'file'" :disabled="busy" @click="source = 'file'">Local file</button>
+            <button type="button" :aria-pressed="source === 'youtube'" :disabled="busy" @click="source = 'youtube'">YouTube</button>
+          </div>
+          <label v-if="source === 'file'">Audio file
+            <input type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.aif,.aiff,.ogg" :disabled="busy" @change="chooseFile">
+            <small v-if="form.upload">{{ form.upload.name }}</small>
+          </label>
+          <label v-else>YouTube ID or link
+            <input v-model="youtube" placeholder="Video ID or https://youtu.be/…" required :disabled="busy">
+          </label>
+          <label class="check"><input type="checkbox" v-model="removeDrums" :disabled="busy"> Remove drums on this Mac</label>
+          <div v-if="phase" class="progress" role="status"><progress aria-label="Preparing song"></progress><span>{{ phase }}…</span></div>
+        </template>
+        <template v-else>
+          <template v-if="draft">
+            <div class="mix">
+              <div class="segments" v-if="draft.drumless" aria-label="Audio mix">
+                <button type="button" :aria-pressed="mix === 'original'" :disabled="busy" @click="mix = 'original'">Original</button>
+                <button type="button" :aria-pressed="mix === 'drumless'" :disabled="busy" @click="mix = 'drumless'">Drumless</button>
+              </div>
+              <small>{{ formatTime(draft.seconds) }} · {{ draft.drumless ? 'Selected mix will be saved' : 'Original mix' }}</small>
+              <audio ref="originalPlayer" :key="draftPreview" :src="draftPreview" controls preload="metadata" aria-label="Preview selected mix" @play="resetAudition"></audio>
+            </div>
+            <label>Song title<input v-model="form.name" required :disabled="busy"></label>
+          </template>
+          <label v-if="form.mode === 'rename'">Name pattern
+            <input v-model="pattern" placeholder="{name}" :disabled="busy">
+            <small>Fields: {name}, {artist}, {title}, {bpm}. Song names use Artist - Title.</small>
+          </label>
+          <div v-if="(sourceRecord?.source || draft?.source)" class="source-info">
+            <small v-if="(sourceRecord?.source || draft?.source).kind === 'youtube'">
+              Source: <a :href="'https://www.youtube.com/watch?v=' + (sourceRecord?.source || draft?.source).videoId"
+                target="_blank" rel="noopener noreferrer">YouTube · {{ (sourceRecord?.source || draft?.source).videoId }}</a>
+            </small>
+            <small v-else>Source: {{ (sourceRecord?.source || draft?.source).name }}</small>
+          </div>
+          <div v-if="needsReference" class="tempo-panel reference-panel">
+            <strong>Original mix needed</strong>
+            <small>The app has no verified original for this song. Add the full mix with drums so it can match the timing to the SD audio.</small>
+            <div class="segments" aria-label="Original mix source">
+              <button type="button" :aria-pressed="referenceType === 'youtube'" :disabled="analyzing || busy" @click="referenceType = 'youtube'">YouTube</button>
+              <button type="button" :aria-pressed="referenceType === 'file'" :disabled="analyzing || busy" @click="referenceType = 'file'">Local file</button>
+            </div>
+            <label v-if="referenceType === 'youtube'">Original YouTube ID or link
+              <input v-model="referenceVideo" :disabled="analyzing || busy">
+            </label>
+            <label v-else>Original audio file
+              <input type="file" accept="audio/*,.wav,.mp3,.flac,.m4a" :disabled="analyzing || busy" @change="chooseReference">
+            </label>
+            <div class="actions">
+              <button type="button" class="secondary" :disabled="analyzing || busy || (referenceType === 'youtube' ? !referenceVideo.trim() : !referenceFile)"
+                @click="attachOriginal">Attach original</button>
+              <button type="button" class="secondary" :disabled="analyzing || busy" @click="analyze(true)">SD file has drums</button>
+            </div>
+          </div>
+          <div class="tempo-panel">
+            <div class="tempo-fields">
+              <label>Tempo (BPM)<input v-model.number="bpm" type="number" min="30" max="300" step="any" :disabled="busy || analyzing"></label>
+              <button v-if="form.mode !== 'import'" type="button" class="secondary" :disabled="busy || analyzing" @click="analyze(false, form.mode === 'click' && !!sourceRecord)">{{ analyzing ? 'Listening…' : form.mode === 'click' ? 'Analyze beats' : 'Detect BPM' }}</button>
+            </div>
+            <small v-if="draft?.tempo || libraryTempo(form.key)">Tempo is an estimate. Adjust it if the track feels like half or double time.</small>
+            <label v-if="form.mode !== 'click'" class="check"><input type="checkbox" v-model="includeBpm" :disabled="busy || !validTempo"> Include BPM in filename</label>
+            <label v-if="draft" class="check"><input type="checkbox" v-model="addClick" :disabled="busy"> Generate a click track</label>
+            <div v-if="form.mode === 'click' || (draft && addClick)" class="audition">
+              <div class="tempo-fields click-timing">
+                <label>Click timing
+                  <select v-model="clickMode" :disabled="busy || analyzing">
+                    <option value="follow">Follow song beats</option>
+                    <option value="fixed">Fixed tempo</option>
+                  </select>
+                </label>
+                <label v-if="clickMode === 'follow'">Shift (ms)
+                  <input v-model.number="shiftMs" type="number" min="-250" max="250" step="1" :disabled="busy || analyzing">
+                </label>
+                <label v-else>First beat (seconds)
+                  <input v-model.number="offset" type="number" min="0" max="60" step="0.001" :disabled="busy || analyzing">
+                </label>
+              </div>
+              <small v-if="clickMode === 'follow'">{{ beatGrid?.length ? 'Negative shift moves clicks earlier. Positive shift moves them later.' : 'Use a full mix with drums, or choose Fixed tempo.' }}</small>
+              <small v-if="clickMode === 'follow' && analyzedTempo?.repairedSections">
+                Smoothed {{ analyzedTempo.repairedSections }} {{ analyzedTempo.repairedSections === 1 ? 'timing jump' : 'timing jumps' }}. Check the mix preview before queuing.
+              </small>
+              <small v-if="form.mode === 'click' && form.click">The old click is backed up when you apply the batch.</small>
+              <div class="actions">
+                <select v-model="previewSection" aria-label="Preview section" :disabled="busy || analyzing">
+                  <option value="start">Start</option>
+                  <option value="middle">Middle</option>
+                  <option value="end">End</option>
+                  <option value="time">At time</option>
+                </select>
+                <input v-if="previewSection === 'time'" type="number" min="0" step="0.1"
+                  v-model.number="previewAt" aria-label="Preview around this time in seconds"
+                  placeholder="Seconds" :disabled="busy || analyzing">
+                <button type="button" class="secondary" :disabled="busy || analyzing || !canMakeClick || previewingClick" @click="previewClick">{{ previewingClick ? 'Making preview…' : 'Preview with click' }}</button>
+              </div>
+              <audio v-if="audition" :src="audition" controls autoplay aria-label="Preview song with click"></audio>
+            </div>
+          </div>
+          <div class="file-preview"><small>AFTER APPLYING</small>
+            <div v-if="form.mode !== 'click'">{{ outputName }}{{ form.extension }}</div>
+            <div v-if="form.click || (draft && addClick) || form.mode === 'click'">{{ outputName }}_Click.wav</div>
+          </div>
+        </template>
+        <p v-if="formError" class="notice error" role="alert">{{ formError }}</p>
+        <div class="actions">
+          <button v-if="form.mode === 'review' && library?.pending.length" type="button" class="secondary" :disabled="busy" @click="discardBatch">Discard batch</button>
+          <button v-if="draft" type="button" class="secondary" :disabled="busy" @click="changeSource">Change source</button>
+          <button type="button" class="secondary" :disabled="busy || analyzing" @click="closeDialog">Cancel</button>
+          <button type="submit" class="primary" :disabled="busy || analyzing ||
+            (form.mode === 'review' ? (!library?.pending.length || form.revision !== library.revision) : form.mode === 'import' && !draft ? (source === 'file' ? !form.upload : !youtube.trim()) :
+            form.mode === 'bulk' ? (!bulkChanges.length || bulkChanges.some(change => !change.name || (usesBpm(pattern) && !change.bpm))) :
+            !outputName || ((form.mode === 'click' || addClick) && !canMakeClick) ||
+            (form.mode === 'rename' && usesBpm(pattern) && !validTempo))">
+            {{ busy ? 'Working…' : form.mode === 'review' ? 'Apply to SD card' : (form.mode === 'rename' || form.mode === 'bulk') ? 'Queue renames' : form.mode === 'click' ? 'Queue click' : draft ? 'Queue song' : 'Prepare song' }}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+</body>
+</html>
